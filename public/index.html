@@ -13751,6 +13751,9 @@ body.admin-mode:not(.v8-third-person-view) #v8TrackEditAnnouncementLink{display:
 .v8track-item-details{min-width:0;overflow-wrap:anywhere;color:#668c94;font-size:11px;line-height:1.5}
 .v8track-item-details b{display:block;color:#537f89;font-size:12px}
 .v8track-item-details small{display:block;color:#8eabb1;font-size:10px}
+.v8track-count{margin:4px 0 10px;color:#537f89;font-size:13px;font-weight:800;text-align:center}
+.v8track-order+.v8track-order{margin-top:22px;padding-top:18px;border-top:2px dashed #cfe3e6}
+.v8track-order-label{display:inline-block;margin-bottom:10px;padding:4px 12px;border-radius:999px;background:#e8f5f6;color:#537f89;font-size:11px;font-weight:800}
 #page-tracking #tr-all-orders,
 #page-tracking .tr-back-btn,
 #page-tracking .customer-track-hint{
@@ -13797,7 +13800,7 @@ function orderRows(){
 }
 const UPDATE_KEY='hlg_tracking_global_update_v1';
 const UPDATE_STYLE_KEY='hlg_tracking_global_update_style_v1';
-let currentOrder=null;
+let currentOrders=[];
 function globalUpdate(){try{return localStorage.getItem(UPDATE_KEY)||''}catch(e){return ''}}
 function updateStyle(){
   try{
@@ -13866,6 +13869,23 @@ function currentActiveOrder(rows){
   /* Prefer newest not-yet-completed order; otherwise newest order. */
   const sorted=latestFirst(rows);
   return sorted.find(o=>Number(o.status||0)<3&&!String(o.tracking_number||'').trim()) || sorted[0] || null;
+}
+/* From 28 Nov 2026 (Thai time) every order shows as its own card, so buying twice
+   (two slips) reads as two orders. Before that date the search still shows one card. */
+const SEPARATE_ORDERS_SINCE=Date.parse('2026-11-28T00:00:00+07:00');
+function ordersToShow(rows){
+  const recent=latestFirst(rows).filter(o=>(new Date(o.created_at||0).getTime()||0)>=SEPARATE_ORDERS_SINCE);
+  if(recent.length)return recent;
+  const one=currentActiveOrder(rows);
+  return one?[one]:[];
+}
+function renderOrders(res,rows){
+  currentOrders=ordersToShow(rows);
+  const n=currentOrders.length;
+  res.innerHTML=(n>1?`<div class="v8track-count">พบ ${n} ออเดอร์ ♡</div>`:'')+
+    currentOrders.map((o,i)=>n>1
+      ?`<div class="v8track-order"><div class="v8track-order-label">ออเดอร์ที่ ${i+1} จาก ${n}</div>${card(o)}</div>`
+      :card(o)).join('');
 }
 function itemList(o){
   let items=Array.isArray(o.items)?o.items:[];
@@ -14024,7 +14044,7 @@ window.v8SaveTrackingAnnouncement=function(){
     localStorage.setItem(UPDATE_STYLE_KEY,JSON.stringify({color,custom,decor,sparkle}));
   }catch(e){window.showToast?.('บันทึกไม่ได้ กรุณาลองอีกครั้ง');return}
   const result=document.getElementById('tr-result');
-  if(result&&currentOrder)result.innerHTML=card(currentOrder);
+  if(result&&currentOrders.length)renderOrders(result,currentOrders);
   window.showToast?.('บันทึก HLG UPDATE แล้ว ✓');
 };
 
@@ -14060,9 +14080,7 @@ window.trackSearch=function(){
     });
 
     if(matches.length){
-      const active=currentActiveOrder(matches);
-      currentOrder=active;
-      res.innerHTML=active?card(active):'';
+      renderOrders(res,matches);
     } else {
       res.innerHTML='<div class="v8track-empty" style="color:#7c3aed"><i class="ti ti-loader"></i> กำลังค้นหาข้อมูลออเดอร์ Wallpaper…</div>';
     }
@@ -14073,9 +14091,7 @@ window.trackSearch=function(){
       .then(data=>{
         if(data&&Array.isArray(data.orders)&&data.orders.length){
           const liveOrders=data.orders;
-          const active=currentActiveOrder(liveOrders);
-          currentOrder=active;
-          res.innerHTML=active?card(active):'';
+          renderOrders(res,liveOrders);
           try{
             const rows=orderRows();
             let changed=false;
@@ -14087,7 +14103,7 @@ window.trackSearch=function(){
             if(changed&&typeof window.saveOrders==='function')window.saveOrders(rows);
           }catch(e){}
         } else if(!matches.length){
-          currentOrder=null;
+          currentOrders=[];
           res.innerHTML=`<div class="v8track-empty">
             ยังไม่พบออเดอร์จาก Email นี้ค่ะ<br>
             <span style="font-size:11px">ลองตรวจสอบว่าเป็น Email เดียวกับที่ใช้ตอนสั่งซื้อ หรือไปที่หน้า <a href="#" onclick="showPage('wpcheck');return false;" style="color:#7c3aed;font-weight:700">เช็คลิงก์ดาวน์โหลด Wallpaper</a> ได้เลยนะคะ ♡</span>
@@ -14096,7 +14112,7 @@ window.trackSearch=function(){
       })
       .catch(()=>{
         if(!matches.length){
-          currentOrder=null;
+          currentOrders=[];
           res.innerHTML=`<div class="v8track-empty">
             ยังไม่พบออเดอร์จาก Email นี้ค่ะ<br>
             <span style="font-size:11px">ลองตรวจสอบว่าเป็น Email เดียวกับที่ใช้ตอนสั่งซื้อนะคะ</span>
@@ -14117,9 +14133,7 @@ window.trackSearch=function(){
   );
 
   if(matches.length){
-    const active=currentActiveOrder(matches);
-    currentOrder=active;
-    res.innerHTML=active?card(active):'';
+    renderOrders(res,matches);
   } else {
     res.innerHTML='<div class="v8track-empty" style="color:#ee4d2d"><i class="ti ti-loader"></i> กำลังค้นหาข้อมูลพัสดุ…</div>';
   }
@@ -14130,9 +14144,7 @@ window.trackSearch=function(){
     .then(data=>{
       if(data&&Array.isArray(data.orders)&&data.orders.length){
         const liveOrders=data.orders;
-        const active=currentActiveOrder(liveOrders);
-        currentOrder=active;
-        res.innerHTML=active?card(active):'';
+        renderOrders(res,liveOrders);
         try{
           const rows=orderRows();
           let changed=false;
@@ -14144,7 +14156,7 @@ window.trackSearch=function(){
           if(changed&&typeof window.saveOrders==='function')window.saveOrders(rows);
         }catch(e){}
       } else if(!matches.length){
-        currentOrder=null;
+        currentOrders=[];
         res.innerHTML=`<div class="v8track-empty">
           ยังไม่พบออเดอร์จากเบอร์นี้ค่ะ<br>
           <span style="font-size:9px">ลองตรวจสอบว่าเป็นเบอร์เดียวกับที่ใช้ตอนสั่งซื้อ หรือลงทะเบียน Shopee นะคะ</span>
@@ -14153,7 +14165,7 @@ window.trackSearch=function(){
     })
     .catch(()=>{
       if(!matches.length){
-        currentOrder=null;
+        currentOrders=[];
         res.innerHTML=`<div class="v8track-empty">
           ยังไม่พบออเดอร์จากเบอร์นี้ค่ะ<br>
           <span style="font-size:9px">ลองตรวจสอบว่าเป็นเบอร์เดียวกับที่ใช้ตอนสั่งซื้อ</span>
